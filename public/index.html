@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN" ng-app="etfCompareApp">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ETF Compare - ETF 对比分析</title>
+  <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont,, sans-serif; background: #f5f7fa; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+    h1 { text-align: center; color: #2c3e50; margin-bottom: 20px; }
+    .card { background: white; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+    h2 { color: #333; font-size: 1.2rem; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px; text-align: left; border-bottom: 1px solid #eee; }
+    th { background: #f8f9fa; font-weight: 600; }
+    tr:hover { background: #f8f9fa; }
+    .form-group { margin-bottom: 15px; }
+    label { display: block; margin-bottom: 5px; color: #555; }
+    input, select { 
+      width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px;
+      font-size: 16px;
+    }
+    .btn { 
+      padding: 10px 20px; border: none; border-radius: 6px; cursor: pointer; font-size: 16px;
+      transition: background 0.3s;
+    }
+    .btn-primary { background: #2c3e50; color: white; }
+    .btn-primary:hover { background: #1a252f; }
+    .btn-danger { background: #e74c3c; color: white; }
+    .btn-danger:hover { background: #c0392b; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }
+    .stat-card { background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; }
+    .stat-value { font-size: 2rem; font-weight: bold; }
+    .stat-label { color: #666; margin-top: 5px; }
+    .positive { color: #27ae60; font-weight: bold; }
+    .negative { color: #e74c3c; font-weight: bold; }
+    .category-section { margin-bottom: 20px; }
+    .category-title { background: #e8f4f8; padding: 10px; border-radius: 6px; margin-bottom: 10px; font-weight: 600; }
+  </style>
+</head>
+<body ng-controller="MainController">
+  <div class="container">
+    <h1>📊 ETF Compare ETF对比分析</h1>
+
+    <!-- 汇总统计 -->
+    <div class="card">
+      <h2>持仓汇总</h2>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">{{summary.totalHoldings}}</div>
+          <div class="stat-label">持仓数量</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">{{summary.totalCost | currency}}</div>
+          <div class="stat-label">总成本</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">{{summary.totalValue | currency}}</div>
+          <div class="stat-label">当前市值</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" ng-class="summary.totalPnL >= 0 ? 'positive' : 'negative'">
+            {{summary.totalPnL | currency}} ({{summary.totalPnLPercent | number:1.1}}%)
+          </div>
+          <div class="stat-label">总盈亏</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 添加持仓 -->
+    <div class="card">
+      <h2>添加持仓</h2>
+      <form ng-submit="addHolding()">
+        <div class="form-group">
+          <label>搜索 ETF</label>
+          <input type="text" ng-model="searchQuery" placeholder="输入代码或名称搜索" ng-keyup="searchEtfs()">
+          <div ng-if="searchResults.length > 0" style="margin-top: 10px;">
+            <div ng-repeat="etf in searchResults" style="padding: 8px 0; border-bottom: 1px solid #eee;">
+              {{etf.symbol}} - {{etf.name}} (费率: {{etf.expenseRatio | percent:1}})
+              <button 
+                style="margin-left: 10px; padding: 4px 12px; cursor: pointer;" 
+                ng-click="selectEtf(etf)">
+                选择
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="form-group" ng-if="selectedETF">
+          <label>选中: {{selectedETF.symbol}} - {{selectedETF.name}}</label>
+          <p>当前净值: {{selectedETF.nav | currency}}, 费率: {{selectedETF.expenseRatio}}%</p>
+        </div>
+        <div class="form-group">
+          <label>数量(股)</label>
+          <input type="number" ng-model="newHolding.shares" required>
+        </div>
+        <div class="form-group">
+          <label>成本价</label>
+          <input type="number" step="0.01" ng-model="newHolding.cost" required>
+        </div>
+        <button type="submit" class="btn btn-primary">添加持仓</button>
+      </form>
+    </div>
+
+    <!-- 我的持仓 -->
+    <div class="card">
+      <h2>我的持仓</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ETF</th>
+            <th>数量</th>
+            <th>成本</th>
+            <th>当前市值</th>
+            <th>盈亏</th>
+            <th>盈亏%</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr ng-repeat="holding in holdings">
+            <td>
+              <strong>{{holding.etf.symbol}}</strong><br>
+              <small>{{holding.etf.name}}</small>
+            </td>
+            <td>{{holding.shares}}</td>
+            <td>{{holding.shares * holding.costBasis | currency}}</td>
+            <td>{{holding.currentValue | currency}}</td>
+            <td ng-class="holding.pnl >= 0 ? 'positive' : 'negative'">
+              {{holding.pnl | currency}}
+            </td>
+            <td ng-class="holding.pnl >= 0 ? 'positive' : 'negative'">
+              {{holding.pnlPercent | number:1.1}}%
+            </td>
+            <td>
+              <button class="btn btn-danger btn-sm" ng-click="deleteHolding(holding.id)">删除</button>
+            </td>
+          </tr>
+          <tr ng-if="holdings.length === 0">
+            <td colspan="7" style="text-align: center; color: #999;">暂无持仓</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ETF 分类对比 -->
+    <div class="card">
+      <h2>分类对比</h2>
+      <div class="category-section" ng-repeat="(category, etfs) in comparison.grouped">
+        <div class="category-title">{{category}}</div>
+        <table>
+          <thead>
+            <tr>
+              <th>代码</th>
+              <th>名称</th>
+              <th>费率</th>
+              <th>今年以来</th>
+              <th>1年</th>
+              <th>3年</th>
+              <th>5年</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr ng-repeat="etf in etfs">
+              <td><strong>{{etf.symbol}}</strong></td>
+              <td>{{etf.name}}</td>
+              <td>{{etf.expenseRatio}}%</td>
+              <td>{{etf.ytdReturn | number:1}}%</td>
+              <td>{{etf.oneYearReturn | number:1}}%</td>
+              <td>{{etf.threeYearReturn | number:1}}%</td>
+              <td>{{etf.fiveYearReturn | number:1}}%</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  angular.module('etfCompareApp', [])
+    .controller('MainController', function($scope, $http) {
+      const api = 'http://localhost:3003/api/etf';
+
+      $scope.summary = {
+        totalHoldings: 0,
+        totalCost: 0,
+        totalValue: 0,
+        totalPnL: 0,
+        totalPnLPercent: 0,
+      };
+      $scope.holdings = [];
+      $scope.etfs = [];
+      $scope.searchQuery = '';
+      $scope.searchResults = [];
+      $scope.selectedETF = null;
+      $scope.newHolding = {
+        symbol: '',
+        shares: '',
+        cost: '',
+      };
+      $scope.comparison = {
+        grouped: {},
+      };
+
+      function loadData() {
+        $http.get(api + '/holdings').then(res => {
+          $scope.holdings = res.data;
+          calculateSummary();
+        });
+        $http.get(api + '/comparison').then(res => {
+          $scope.comparison = res.data;
+        });
+        $http.get(api + '/list').then(res => {
+          $scope.etfs = res.data;
+        });
+      }
+
+      function calculateSummary() {
+        let totalCost = 0;
+        let totalValue = 0;
+        $scope.summary.totalHoldings = $scope.holdings.length;
+        $scope.holdings.forEach(h => {
+          totalCost += h.shares * h.costBasis;
+          totalValue += h.currentValue;
+        });
+        $scope.summary.totalCost = totalCost;
+        $scope.summary.totalValue = totalValue;
+        $scope.summary.totalPnL = totalValue - totalCost;
+        $scope.summary.totalPnLPercent = totalCost > 0 
+          ? ((totalValue - totalCost) / totalCost) * 100 
+          : 0;
+      }
+
+      $scope.searchEtfs = function() {
+        if (!$scope.searchQuery) {
+          $scope.searchResults = [];
+          return;
+        }
+        $http.get(api + '/search?q=' + $scope.searchQuery).then(res => {
+          $scope.searchResults = res.data;
+        });
+      };
+
+      $scope.selectEtf = function(etf) {
+        $scope.selectedETF = etf;
+        $scope.newHolding.symbol = etf.symbol;
+      };
+
+      $scope.addHolding = function() {
+        $http.post(api + '/holding/add', $scope.newHolding).then(() => {
+          loadData();
+          $scope.newHolding = { symbol: '', shares: '', cost: '' };
+          $scope.selectedETF = null;
+          $scope.searchQuery = '';
+          $scope.searchResults = [];
+        });
+      };
+
+      $scope.deleteHolding = function(id) {
+        $http.delete(api + '/holding/' + id).then(() => {
+          loadData();
+        });
+      };
+
+      loadData();
+    });
+  </script>
+</body>
+</html>
